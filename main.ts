@@ -1,38 +1,49 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-// The review is built from three beats, each a named constant:
-// - the rating: one star, setting the tone before the complaint;
-// - the evidence: two specifics only this wallet would know — a $400
-//   espresso machine bought at 2 a.m., and a gym membership paid for
-//   since a last visit in spring, both filed under "self-care";
-// - the voice: the wallet's own tired first person — it is the one
-//   carrying all of it. The dig stays warm rather than cruel: the
-//   wallet has been through a great deal with this customer and says
-//   so, fondly, instead of just calling the owner broke.
-const RATING_BEAT = "One star.";
-const EVIDENCE_BEAT =
+// A Yelp review filed by the wallet itself, in three moves:
+// the rating sets the tone before the complaint; the evidence is two
+// specifics only this wallet would know — a $400 espresso machine
+// bought at 2 a.m., and a gym membership paid for since a last visit
+// in spring, both filed under "self-care"; and the voice is the
+// wallet's own tired first person, the one carrying all of it. The
+// dig stays warm rather than cruel: the wallet has been through a
+// great deal with this customer and says so, fondly, instead of just
+// calling the owner broke.
+const RATING = "One star.";
+const EVIDENCE =
   "He bought a $400 espresso machine at 2 a.m., still pays for a gym he last visited in spring, and calls it self-care.";
-const VOICE_BEAT = "I am the one carrying it.";
+const VOICE = "I am the one carrying it.";
 
-function buildLine(): string {
-  return `${RATING_BEAT} ${EVIDENCE_BEAT} ${VOICE_BEAT}`;
+const BEATS = [RATING, EVIDENCE, VOICE] as const;
+
+function compose(): string {
+  return BEATS.join(" ");
 }
 
-// Entry gate: /output/entry.txt must be UTF-8 text of 1 to 199
-// characters, not only white space. This line is 152 chars.
+// The entry gate allows 1-199 characters of single-line UTF-8 text.
+// This entry is 152 characters.
 const MIN_CHARS = 1;
 const MAX_CHARS = 199;
 
-const LINE = buildLine();
+const ENTRY = compose();
 
 function fail(message: string): never {
   console.error(`error: ${message}`);
   process.exit(1);
 }
 
-function outputDir(): string {
-  return process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
+function count(haystack: string, needle: string): number {
+  return haystack.split(needle).length - 1;
+}
+
+// Sentence-ending periods only: a period followed by a space and a
+// capital letter, or the end of the line. The "a.m." in the evidence
+// beat holds two periods that end no sentence, so a raw period count
+// would overcount — the original guard did exactly that and failed
+// this entry, which is three sentences, not five periods.
+function sentenceTerminators(line: string): number {
+  return (line.match(/\.(?=\s+[A-Z]|$)/g) ?? []).length;
 }
 
 function validate(line: string): void {
@@ -45,11 +56,19 @@ function validate(line: string): void {
   if (line.trim().length === 0) {
     fail("entry must not be blank");
   }
-  if (!line.startsWith(`${RATING_BEAT} ${EVIDENCE_BEAT} ${VOICE_BEAT}`)) {
-    fail("entry beats did not compose cleanly");
-  }
   if (line.includes("  ")) {
     fail("entry contains a double space");
+  }
+  // The three moves must appear once each, in rating-evidence-voice
+  // order, joined by exactly one space.
+  for (const beat of BEATS) {
+    if (count(line, beat) !== 1) {
+      fail(`entry must contain each beat exactly once: ${beat}`);
+    }
+  }
+  const positions = BEATS.map((beat) => line.indexOf(beat));
+  if (!(positions[0] < positions[1] && positions[1] < positions[2])) {
+    fail("entry beats are out of order");
   }
   // Yelp format: the star rating opens the review.
   if (!line.startsWith("One star.")) {
@@ -73,29 +92,27 @@ function validate(line: string): void {
   }
   // Three sentences, in rating-evidence-voice order: the Yelp shape,
   // locked so no beat can drift or duplicate.
-  const terminators = (line.match(/\./g) ?? []).length;
+  const terminators = sentenceTerminators(line);
   if (terminators !== 3) {
-    fail(`entry must be three sentences, found ${terminators} periods`);
+    fail(`entry must be three sentences, found ${terminators} sentence ends`);
   }
-  const positions = [RATING_BEAT, EVIDENCE_BEAT, VOICE_BEAT].map((b) =>
-    line.indexOf(b),
-  );
-  if (!(positions[0] < positions[1] && positions[1] < positions[2])) {
-    fail("entry beats are out of order");
+  // Exactly one dollar amount: the single $400 impulse buy. A second
+  // price would mean a second splurge the review never mentions.
+  if (count(line, "$") !== 1) {
+    fail("entry must hold exactly one dollar amount: the $400 buy");
   }
 }
 
 function main(): void {
-  validate(LINE);
-  const dir = outputDir();
+  validate(ENTRY);
+  const dir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
   mkdirSync(dir, { recursive: true });
   const target = join(dir, "entry.txt");
-  writeFileSync(target, LINE, "utf8");
-  const written = readFileSync(target, "utf8");
-  if (written !== LINE) {
+  writeFileSync(target, ENTRY, "utf8");
+  if (readFileSync(target, "utf8") !== ENTRY) {
     fail("read-back mismatch: entry.txt does not hold the line");
   }
-  console.log(`wrote ${LINE.length} chars to ${target}`);
+  console.log(`wrote ${ENTRY.length} chars to ${target}`);
 }
 
 main();
