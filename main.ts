@@ -71,6 +71,18 @@ function validate(line: string): void {
   if (/[^\x00-\x7F]/.test(line)) {
     fail("entry must be English ASCII text");
   }
+  // Three sentences, in rating-evidence-voice order: the Yelp shape,
+  // locked so no beat can drift or duplicate.
+  const terminators = (line.match(/\./g) ?? []).length;
+  if (terminators !== 3) {
+    fail(`entry must be three sentences, found ${terminators} periods`);
+  }
+  const positions = [RATING_BEAT, EVIDENCE_BEAT, VOICE_BEAT].map((b) =>
+    line.indexOf(b),
+  );
+  if (!(positions[0] < positions[1] && positions[1] < positions[2])) {
+    fail("entry beats are out of order");
+  }
 }
 
 function main(): void {
